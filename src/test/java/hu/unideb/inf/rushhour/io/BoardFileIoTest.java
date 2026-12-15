@@ -1,11 +1,10 @@
 package hu.unideb.inf.rushhour.io;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import hu.unideb.inf.rushhour.io.BoardFileLoader;
-import hu.unideb.inf.rushhour.io.BoardFileSaver;
-import hu.unideb.inf.rushhour.io.DefaultBoardFactory;
 import hu.unideb.inf.rushhour.model.BoardState;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,7 +28,10 @@ class BoardFileIoTest {
         Path file = tempDir.resolve("saved_board.txt");
         saver.save(original, file);
 
-        BoardState loaded = loader.loadOrDefault(file);
+        BoardFileLoader.LoadResult result = loader.loadOrDefault(file);
+        assertFalse(result.fallbackUsed());
+
+        BoardState loaded = result.boardState();
         assertEquals(original.rows(), loaded.rows());
         assertEquals(original.cols(), loaded.cols());
         assertEquals(original.vehicles().size(), loaded.vehicles().size());
@@ -41,10 +43,11 @@ class BoardFileIoTest {
         DefaultBoardFactory factory = new DefaultBoardFactory();
         BoardFileLoader loader = new BoardFileLoader(factory);
 
-        BoardState loaded = loader.loadOrDefault(tempDir.resolve("non_existent.txt"));
-        assertNotNull(loaded);
-        assertEquals(6, loaded.rows());
-        assertEquals(12, loaded.cols());
+        BoardFileLoader.LoadResult result = loader.loadOrDefault(tempDir.resolve("non_existent.txt"));
+        assertTrue(result.fallbackUsed());
+        assertNotNull(result.boardState());
+        assertEquals(6, result.boardState().rows());
+        assertEquals(12, result.boardState().cols());
     }
 
     @Test
@@ -55,7 +58,28 @@ class BoardFileIoTest {
         Path badFile = tempDir.resolve("corrupted.txt");
         Files.writeString(badFile, "hibas tartalom");
 
-        BoardState loaded = loader.loadOrDefault(badFile);
-        assertEquals(6, loaded.rows());
+        BoardFileLoader.LoadResult result = loader.loadOrDefault(badFile);
+        assertTrue(result.fallbackUsed());
+        assertEquals(6, result.boardState().rows());
+    }
+
+    @Test
+    void testLoadFromResourceLoadsShippedBoard() {
+        DefaultBoardFactory factory = new DefaultBoardFactory();
+        BoardFileLoader loader = new BoardFileLoader(factory);
+
+        BoardFileLoader.LoadResult result = loader.loadFromResource("/board.txt");
+        assertFalse(result.fallbackUsed());
+        assertNotNull(result.boardState());
+    }
+
+    @Test
+    void testLoadMissingResourceReturnsFallback() {
+        DefaultBoardFactory factory = new DefaultBoardFactory();
+        BoardFileLoader loader = new BoardFileLoader(factory);
+
+        BoardFileLoader.LoadResult result = loader.loadFromResource("/missing_board.txt");
+        assertTrue(result.fallbackUsed());
+        assertNotNull(result.boardState());
     }
 }

@@ -4,6 +4,12 @@ import hu.unideb.inf.rushhour.model.BoardState;
 import hu.unideb.inf.rushhour.model.Coordinate;
 import hu.unideb.inf.rushhour.model.Orientation;
 import hu.unideb.inf.rushhour.model.Vehicle;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,7 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Külső szövegfájlból játékállást beolvasó osztály.
+ * Külső szövegfájlból vagy classpath erőforrásból játékállást beolvasó osztály.
  */
 public class BoardFileLoader {
 
@@ -20,21 +26,65 @@ public class BoardFileLoader {
 
     private final DefaultBoardFactory defaultBoardFactory;
 
+    /**
+     * A pályabetöltés eredményét és az alapértelmezett pálya használatát jelző rekord.
+     */
+    public record LoadResult(BoardState boardState, boolean fallbackUsed) {
+    }
+
     public BoardFileLoader(DefaultBoardFactory defaultBoardFactory) {
         this.defaultBoardFactory = defaultBoardFactory;
     }
 
     /**
-     * Betölti a pályát a megadott útvonalról. Ha nem létezik vagy hibás, az alapértelmezett pályát adja vissza.
+     * Betölti a pályát a classpath-ról (pl. a JAR belsejéből). Ha nem található vagy hibás, alapértelmezett pályát ad.
      */
-    public BoardState loadOrDefault(Path filePath) {
-        if (filePath == null || !Files.exists(filePath)) {
-            LOGGER.warn("A bemeneti fájl nem található ({}), alapértelmezett pálya betöltése.", filePath);
-            return defaultBoardFactory.createDefaultBoard();
+    public LoadResult loadFromResource(String resourcePath) {
+        if (resourcePath == null || resourcePath.isBlank()) {
+            LOGGER.warn("Érvénytelen erőforrás útvonal, alapértelmezett pálya betöltése.");
+            return new LoadResult(defaultBoardFactory.createDefaultBoard(), true);
         }
 
+        InputStream inputStream = getClass().getResourceAsStream(resourcePath);
+        if (inputStream == null) {
+            LOGGER.warn("A classpath erőforrás nem található ({}), alapértelmezett pálya betöltése.", resourcePath);
+            return new LoadResult(defaultBoardFactory.createDefaultBoard(), true);
+        }
+
+        try (InputStream is = inputStream;
+             Reader reader = new InputStreamReader(is, StandardCharsets.UTF_8)) {
+            return loadFromReader(reader, resourcePath);
+        } catch (IOException e) {
+            LOGGER.warn("Hiba a classpath erőforrás olvasásakor ({}), alapértelmezett pálya használata: {}",
+                    resourcePath, e.getMessage());
+            return new LoadResult(defaultBoardFactory.createDefaultBoard(), true);
+        }
+    }
+
+    /**
+     * Betölti a pályát a megadott fájlútvonalról. Ha nem létezik vagy hibás, az alapértelmezett pályát adja vissza.
+     */
+    public LoadResult loadOrDefault(Path filePath) {
+        if (filePath == null || !Files.exists(filePath)) {
+            LOGGER.warn("A bemeneti fájl nem található ({}), alapértelmezett pálya betöltése.", filePath);
+            return new LoadResult(defaultBoardFactory.createDefaultBoard(), true);
+        }
+
+        try (Reader reader = Files.newBufferedReader(filePath, StandardCharsets.UTF_8)) {
+            return loadFromReader(reader, filePath.toString());
+        } catch (IOException e) {
+            LOGGER.warn("Hiba a pályafájl megnyitásakor ({}), alapértelmezett pálya használata: {}",
+                    filePath, e.getMessage());
+            return new LoadResult(defaultBoardFactory.createDefaultBoard(), true);
+        }
+    }
+
+    /**
+     * Beolvassa a pálya adatait a megadott {@link Reader} adatfolyamból.
+     */
+    public LoadResult loadFromReader(Reader reader, String sourceName) {
         try {
-            List<String> lines = Files.readAllLines(filePath).stream()
+            List<String> lines = new BufferedReader(reader).lines()
                     .map(String::trim)
                     .filter(line -> !line.isEmpty() && !line.startsWith("#"))
                     .toList();
@@ -64,12 +114,12 @@ public class BoardFileLoader {
                 vehicles.add(new Vehicle(id, new Coordinate(r, c), length, orientation));
             }
 
-            LOGGER.info("Pálya sikeresen betöltve innen: {}", filePath);
-            return new BoardState(rows, cols, vehicles, exitA, exitB, humanTurn);
+            LOGGER.info("Pálya sikeresen betöltve innen: {}", sourceName);
+            return new LoadResult(new BoardState(rows, cols, vehicles, exitA, exitB, humanTurn), false);
         } catch (Exception e) {
             LOGGER.warn("Hiba a pályafájl beolvasásakor ({}), alapértelmezett pálya használata: {}",
-                    filePath, e.getMessage());
-            return defaultBoardFactory.createDefaultBoard();
+                    sourceName, e.getMessage());
+            return new LoadResult(defaultBoardFactory.createDefaultBoard(), true);
         }
     }
 }

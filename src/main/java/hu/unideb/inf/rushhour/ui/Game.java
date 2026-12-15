@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.Scanner;
 
 /**
- * A parancssori felhasználói interakciókat és a játékciklust vezérlő osztály.
+ * A parancssori felhasználói interakciókat és a játékciklust vezérrlő osztály.
  */
 public class Game {
 
@@ -52,7 +52,11 @@ public class Game {
      */
     public void start() {
         System.out.println("=== RUSH HOUR NxM ===");
-        BoardState currentBoard = fileLoader.loadOrDefault(Path.of("board.txt"));
+        BoardFileLoader.LoadResult startupResult = fileLoader.loadFromResource("/board.txt");
+        BoardState currentBoard = startupResult.boardState();
+        if (startupResult.fallbackUsed()) {
+            System.out.println("Figyelmeztetés: A kezdőpálya nem található, az alapértelmezett pálya betöltve.");
+        }
 
         boolean running = true;
         while (running) {
@@ -68,8 +72,13 @@ public class Game {
                 case "2" -> {
                     System.out.print("Add meg a betöltendő fájl nevét/útvonalát: ");
                     String pathStr = scanner.nextLine().trim();
-                    currentBoard = fileLoader.loadOrDefault(Path.of(pathStr));
-                    System.out.println("Pálya betöltve!");
+                    BoardFileLoader.LoadResult loadResult = fileLoader.loadOrDefault(Path.of(pathStr));
+                    currentBoard = loadResult.boardState();
+                    if (loadResult.fallbackUsed()) {
+                        System.out.println("A fájl betöltése sikertelen, az alapértelmezett pálya került betöltésre.");
+                    } else {
+                        System.out.println("Pálya betöltve!");
+                    }
                 }
                 case "3" -> printHighScores();
                 case "4" -> {
