@@ -82,4 +82,25 @@ class BoardFileIoTest {
         assertTrue(result.fallbackUsed());
         assertNotNull(result.boardState());
     }
+
+    @Test
+    void givenMapWithOverlappingCars_whenLoadOrDefault_thenRejectsWithClearMessage() throws IOException {
+        DefaultBoardFactory factory = new DefaultBoardFactory();
+        BoardFileLoader loader = new BoardFileLoader(factory);
+
+        Path invalidMap = tempDir.resolve("overlapping.txt");
+        Files.writeString(invalidMap, """
+                6 12
+                l3 a4
+                true
+                A b3 2 HORIZONTAL
+                B j4 2 HORIZONTAL
+                C c2 3 VERTICAL
+                """);
+
+        BoardFileLoader.LoadResult result = loader.loadOrDefault(invalidMap);
+        assertTrue(result.fallbackUsed());
+        assertNotNull(result.errorMessage());
+        assertTrue(result.errorMessage().contains("átfedése"));
+    }
 }

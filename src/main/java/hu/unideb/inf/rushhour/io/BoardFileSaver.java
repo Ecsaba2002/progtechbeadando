@@ -18,20 +18,18 @@ public class BoardFileSaver {
     private static final Logger LOGGER = LoggerFactory.getLogger(BoardFileSaver.class);
 
     /**
-     * Kiírja a megadott táblaállást a célfájlba.
+     * Kiírja a megadott táblaállást a célfájlba betű-szám koordinátákkal.
      */
     public void save(BoardState state, Path filePath) throws IOException {
         List<String> lines = new ArrayList<>();
         lines.add(state.rows() + " " + state.cols());
-        lines.add(state.exitA().row() + " " + state.exitA().col() + " "
-                + state.exitB().row() + " " + state.exitB().col());
+        lines.add(CoordinateNotation.format(state.exitA()) + " " + CoordinateNotation.format(state.exitB()));
         lines.add(String.valueOf(state.humanTurn()));
 
         for (Vehicle v : state.vehicles()) {
-            lines.add(String.format("%c %d %d %d %s",
+            lines.add(String.format("%c %s %d %s",
                     v.id(),
-                    v.startPosition().row(),
-                    v.startPosition().col(),
+                    CoordinateNotation.format(v.startPosition()),
                     v.length(),
                     v.orientation().name()));
         }

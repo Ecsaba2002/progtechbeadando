@@ -4,9 +4,13 @@ import hu.unideb.inf.rushhour.db.PlayerScore;
 import hu.unideb.inf.rushhour.db.ScoreRepository;
 import hu.unideb.inf.rushhour.io.BoardFileLoader;
 import hu.unideb.inf.rushhour.io.BoardFileSaver;
+import hu.unideb.inf.rushhour.io.CoordinateNotation;
 import hu.unideb.inf.rushhour.model.BoardState;
+import hu.unideb.inf.rushhour.model.Coordinate;
 import hu.unideb.inf.rushhour.model.Direction;
 import hu.unideb.inf.rushhour.model.Move;
+import hu.unideb.inf.rushhour.model.Orientation;
+import hu.unideb.inf.rushhour.model.Vehicle;
 import hu.unideb.inf.rushhour.service.AiPlayer;
 import hu.unideb.inf.rushhour.service.GameEngine;
 import hu.unideb.inf.rushhour.service.Winner;
@@ -17,7 +21,7 @@ import java.util.Optional;
 import java.util.Scanner;
 
 /**
- * A parancssori felhasználói interakciókat és a játékciklust vezérrlő osztály.
+ * A parancssori felhasználói interakciókat és a játékciklust vezérlő osztály.
  */
 public class Game {
 
@@ -55,7 +59,8 @@ public class Game {
         BoardFileLoader.LoadResult startupResult = fileLoader.loadFromResource("/board.txt");
         BoardState currentBoard = startupResult.boardState();
         if (startupResult.fallbackUsed()) {
-            System.out.println("Figyelmeztetés: A kezdőpálya nem található, az alapértelmezett pálya betöltve.");
+            System.out.println("Figyelmeztetés: " + startupResult.errorMessage()
+                    + " Az alapértelmezett pálya került betöltésre.");
         }
 
         boolean running = true;
@@ -66,16 +71,28 @@ public class Game {
             System.out.println("4. Kilépés");
             System.out.print("Válassz menüpontot: ");
 
-            String choice = scanner.nextLine().trim();
+            Optional<String> choiceOpt = readLine();
+            if (choiceOpt.isEmpty()) {
+                System.out.println("\nBemenet vége (EOF), kilépés...");
+                break;
+            }
+
+            String choice = choiceOpt.get();
             switch (choice) {
                 case "1" -> playMatch(currentBoard);
                 case "2" -> {
                     System.out.print("Add meg a betöltendő fájl nevét/útvonalát: ");
-                    String pathStr = scanner.nextLine().trim();
-                    BoardFileLoader.LoadResult loadResult = fileLoader.loadOrDefault(Path.of(pathStr));
+                    Optional<String> pathOpt = readLine();
+                    if (pathOpt.isEmpty()) {
+                        System.out.println("\nBemenet vége (EOF), kilépés...");
+                        running = false;
+                        break;
+                    }
+                    BoardFileLoader.LoadResult loadResult = fileLoader.loadOrDefault(Path.of(pathOpt.get()));
                     currentBoard = loadResult.boardState();
                     if (loadResult.fallbackUsed()) {
-                        System.out.println("A fájl betöltése sikertelen, az alapértelmezett pálya került betöltésre.");
+                        System.out.println("A pálya betöltése sikertelen: " + loadResult.errorMessage()
+                                + " Az alapértelmezett pálya került betöltésre.");
                     } else {
                         System.out.println("Pálya betöltve!");
                     }
@@ -90,15 +107,25 @@ public class Game {
         }
     }
 
+    private Optional<String> readLine() {
+        if (!scanner.hasNextLine()) {
+            return Optional.empty();
+        }
+        return Optional.of(scanner.nextLine().trim());
+    }
+
     private void playMatch(BoardState initialBoard) {
         System.out.print("Add meg a játékosneved: ");
-        String playerName = scanner.nextLine().trim();
-        if (playerName.isEmpty()) {
-            playerName = "Játékos";
+        Optional<String> nameOpt = readLine();
+        if (nameOpt.isEmpty()) {
+            System.out.println("\nBemenet vége (EOF), kilépés...");
+            return;
         }
+        String playerName = nameOpt.get().isEmpty() ? "Játékos" : nameOpt.get();
 
         BoardState state = initialBoard;
         System.out.println("\nParancsok: <JÁRMŰ> <IRÁNY: UP/DOWN/LEFT/RIGHT> <LÉPÉSSZÁM> (pl. A RIGHT 2)");
+        System.out.println("      vagy: <JÁRMŰ> <CÉLMEZŐ> (pl. A d3)");
         System.out.println("Mentéshez: save <fájlnév> | Feladáshoz: exit");
 
         while (true) {
@@ -133,7 +160,12 @@ public class Game {
     private Optional<BoardState> handleHumanTurn(BoardState state) {
         while (true) {
             System.out.print("Te következel > ");
-            String input = scanner.nextLine().trim();
+            Optional<String> inputOpt = readLine();
+            if (inputOpt.isEmpty()) {
+                System.out.println("\nBemenet vége (EOF), kilépés...");
+                return Optional.empty();
+            }
+            String input = inputOpt.get();
 
             if (input.equalsIgnoreCase("exit")) {
                 return Optional.empty();
@@ -151,26 +183,70 @@ public class Game {
             }
 
             try {
-                Move move = parseMove(input);
+                Move move = parseMove(state, input);
                 if (gameEngine.isValidMove(state, move)) {
                     return Optional.of(gameEngine.applyMove(state, move));
                 }
                 System.out.println("Szabálytalan lépés! Ellenőrizd az irányt, a határokat és az akadályokat.");
             } catch (IllegalArgumentException e) {
-                System.out.println("Hibás formátum! Példa: A RIGHT 2");
+                System.out.println("Hibás formátum! Példa: A RIGHT 2 vagy A d3");
             }
         }
     }
 
-    private Move parseMove(String input) {
+    private Move parseMove(BoardState state, String input) {
         String[] parts = input.split("\\s+");
-        if (parts.length != 3 || parts[0].length() != 1) {
-            throw new IllegalArgumentException("Hibás bemenet.");
+        if (parts[0].length() != 1) {
+            throw new IllegalArgumentException("Hibás járműazonosító.");
         }
         char vehicleId = Character.toUpperCase(parts[0].charAt(0));
-        Direction direction = Direction.valueOf(parts[1].toUpperCase());
-        int steps = Integer.parseInt(parts[2]);
-        return new Move(vehicleId, direction, steps);
+
+        if (parts.length == 2) {
+            Coordinate target = CoordinateNotation.parse(parts[1]);
+            return resolveCellMove(state, vehicleId, target);
+        }
+
+        if (parts.length == 3) {
+            Direction direction = Direction.valueOf(parts[1].toUpperCase());
+            int steps = Integer.parseInt(parts[2]);
+            return new Move(vehicleId, direction, steps);
+        }
+
+        throw new IllegalArgumentException("Hibás bemenet.");
+    }
+
+    private Move resolveCellMove(BoardState state, char vehicleId, Coordinate target) {
+        Vehicle vehicle = state.findVehicleById(vehicleId)
+                .orElseThrow(() -> new IllegalArgumentException("Ismeretlen jármű: " + vehicleId));
+
+        int startRow = vehicle.startPosition().row();
+        int startCol = vehicle.startPosition().col();
+
+        if (vehicle.orientation() == Orientation.HORIZONTAL) {
+            if (target.row() != startRow) {
+                throw new IllegalArgumentException("A vízszintes jármű csak a saját sorában mozoghat.");
+            }
+            int endCol = startCol + vehicle.length() - 1;
+            if (target.col() < startCol) {
+                return new Move(vehicleId, Direction.LEFT, startCol - target.col());
+            }
+            if (target.col() > endCol) {
+                return new Move(vehicleId, Direction.RIGHT, target.col() - endCol);
+            }
+            throw new IllegalArgumentException("A jármű már ezen a mezőn áll.");
+        } else {
+            if (target.col() != startCol) {
+                throw new IllegalArgumentException("A függőleges jármű csak a saját oszlopában mozoghat.");
+            }
+            int endRow = startRow + vehicle.length() - 1;
+            if (target.row() < startRow) {
+                return new Move(vehicleId, Direction.UP, startRow - target.row());
+            }
+            if (target.row() > endRow) {
+                return new Move(vehicleId, Direction.DOWN, target.row() - endRow);
+            }
+            throw new IllegalArgumentException("A jármű már ezen a mezőn áll.");
+        }
     }
 
     private void handleGameOver(Winner winner, String playerName) {
